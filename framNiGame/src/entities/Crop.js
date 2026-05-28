@@ -17,7 +17,7 @@
  */
 
 const CROP_STAGE = { SEED: 'SEED', SPROUT: 'SPROUT', MATURE: 'MATURE' };
-const SCALE = 2.5; // Scale lên vì tile 16x16 quá nhỏ
+const SCALE = 2; // Scale phù hợp với tile scale=2
 
 export default class Crop {
   constructor(scene, x, y) {

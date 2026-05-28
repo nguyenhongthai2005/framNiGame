@@ -39,7 +39,7 @@ export default function App() {
         height:     600,
       },
 
-      backgroundColor: '#2d5a27',
+      backgroundColor: '#b0c86a',  // Khớp màu cỏ Grass.png tránh viền tối
 
       // ⭐ Bắt buộc để ảnh 16px không bị blur nhòe
       render: {

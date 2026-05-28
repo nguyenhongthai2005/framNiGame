@@ -87,6 +87,18 @@ export default class GameScene extends Phaser.Scene {
       `${base}/Objects/Chest.png`,
       { frameWidth: 48, frameHeight: 48 }
     );
+
+    // Vật thể trang trí cỏ (đá, bụi cỏ, hoa, nấm...): 144×80, frame 16×16
+    this.load.spritesheet('grass_objects',
+      `${base}/Objects/Basic Grass Biom things 1.png`,
+      { frameWidth: 16, frameHeight: 16 }
+    );
+
+    // Hàng rào gỗ: 64×64, frame 16×16
+    this.load.spritesheet('fences',
+      `${base}/Tilesets/Fences.png`,
+      { frameWidth: 16, frameHeight: 16 }
+    );
   }
 
   // ═══════════════════════════════════════════════
@@ -103,6 +115,9 @@ export default class GameScene extends Phaser.Scene {
 
     // ── Nền cỏ phủ toàn bộ bản đồ ──
     this._drawBackground();
+
+    // ── Trang trí cảnh quan (đá, cỏ dại, hoa...) ──
+    this._drawDecorations();
 
     // ── Khu đất trồng ──
     this._drawFarmZones();
@@ -185,27 +200,66 @@ export default class GameScene extends Phaser.Scene {
   //  PRIVATE: Dựng cảnh quan
   // ═══════════════════════════════════════════════
 
-  /** Nền cỏ phủ toàn bộ thế giới */
+  /** Nền cỏ phủ toàn bộ thế giới — seamless blended meadow */
   _drawBackground() {
-    this.add.tileSprite(WORLD_W/2, WORLD_H/2, WORLD_W, WORLD_H, 'grass_tile')
-      .setDepth(0);
+    // Scale 2 → mỗi tile 16px hiển thị 32px trên màn
+    const TILE_SCALE = 2;
+    const tileSize = 16 * TILE_SCALE;
+    // Thêm padding để tránh viền tối ở mép
+    const PAD = 4;
+    const cols = Math.ceil(WORLD_W / tileSize) + PAD;
+    const rows = Math.ceil(WORLD_H / tileSize) + PAD;
+    const offX = -PAD * tileSize / 2;
+    const offY = -PAD * tileSize / 2;
+    
+    const map = this.make.tilemap({ tileWidth: 16, tileHeight: 16, width: cols, height: rows });
+    const tileset = map.addTilesetImage('grass_tile', 'grass_tile', 16, 16);
+    const layer = map.createBlankLayer('bg', tileset, offX, offY);
+    
+    // === Grass.png 176×112 = 11 cols × 7 rows ===
+    // Phân tích RGB variance → nhóm tiles theo độ sáng:
+    //   Sáng nhất (var=0-4):  12, 55, 56, 57, 67, 68       rgb~(191-192, 211-212, 112)
+    //   Trung bình (var=6-24): 9, 16, 17, 19, 20, 27, 28, 30, 49, 50, 58, 59, 66, 69, 70, 71
+    //   Đậm hơn (var=31-45):  1, 5, 6, 8, 11, 13, 15, 18, 23, 26, 29, 31, 32, 38, 39, 41, 42, 43, 48, 51, 52, 53
+    
+    // Dùng 3 nhóm trộn mềm — phần lớn là sáng/trung bình
+    const brightTiles  = [12, 55, 56, 57, 67, 68];                     // sáng nhất
+    const mediumTiles  = [9, 16, 17, 19, 20, 27, 28, 49, 50, 66, 71]; // trung bình
+    const detailTiles  = [58, 59, 69, 70];                              // trung bình có chi tiết nhỏ (hoa cỏ)
+    
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        // Simplex-like noise: dùng sin/cos pha trộn để tạo vùng sáng/tối mềm
+        const noise = Math.sin(x * 0.7 + y * 0.3) * 0.3 
+                    + Math.cos(x * 0.4 - y * 0.6) * 0.3 
+                    + Math.random() * 0.4;
+        
+        if (noise > 0.55) {
+          layer.putTileAt(Phaser.Math.RND.pick(brightTiles), x, y);
+        } else if (noise > 0.2) {
+          layer.putTileAt(Phaser.Math.RND.pick(mediumTiles), x, y);
+        } else {
+          layer.putTileAt(Phaser.Math.RND.pick(brightTiles), x, y);
+        }
+      }
+    }
+    
+    // Rải 6% tile chi tiết hoa/cỏ nhỏ 
+    for (let i = 0; i < cols * rows * 0.06; i++) {
+      const rx = Phaser.Math.Between(0, cols - 1);
+      const ry = Phaser.Math.Between(0, rows - 1);
+      layer.putTileAt(Phaser.Math.RND.pick(detailTiles), rx, ry);
+    }
+    
+    layer.setScale(TILE_SCALE).setDepth(0);
   }
 
-  /** Khu đất trồng: vẽ nền đất nâu sẫm */
+  /** Khu đất trồng: dùng sprite pixel art */
   _drawFarmZones() {
-    const gfx = this.add.graphics().setDepth(1);
-    gfx.fillStyle(0x6b4c30, 0.3); // Nền mờ cho cả khu
-    gfx.fillRoundedRect(MAIN_ZONE.x, MAIN_ZONE.y, MAIN_ZONE.width, MAIN_ZONE.height, 16);
-
-    // Tilled dirt tại mỗi ô trồng (Vẽ bằng code cho đẹp, không bị lỗi frame ảnh)
     ALL_SPOTS.forEach(([x, y]) => {
-      gfx.fillStyle(0x5a3b22, 0.8);
-      gfx.fillRoundedRect(x - 24, y - 24, 48, 48, 8);
-      // Điểm xuyết vài hạt đất
-      gfx.fillStyle(0x4a2b12, 1);
-      gfx.fillCircle(x - 10, y - 10, 2);
-      gfx.fillCircle(x + 12, y + 8, 3);
-      gfx.fillCircle(x - 5, y + 15, 2);
+      // Dùng frame 13 (ô đất nâu đã xới) — scale 2 cho pixel nhỏ hơn
+      const dirt = this.add.sprite(x, y, 'tilled_dirt', 13);
+      dirt.setScale(2).setDepth(1);
     });
   }
 
@@ -213,6 +267,200 @@ export default class GameScene extends Phaser.Scene {
   _buildCentralHouse() {
     const house = this.add.image(HOME_X, HOME_Y, 'house');
     house.setScale(2.5).setDepth(2);
+  }
+
+  /**
+   * Rải vật thể trang trí lên map
+   * Spritesheet grass_objects: 144×80 = 9 cols × 5 rows = 45 frames (16×16)
+   *
+   * Frame map (đã xác minh bằng RGB analysis):
+   * ─────────────────────────────────────────────────
+   * TREES (2×2 composite, xanh lá đậm):
+   *   Cây xanh lớn 1: TL=0, TR=1, BL=9, BR=10   (rgb~149-157, green dominant, 100-200px fill)
+   *   Cây xanh lớn 2: TL=2, TR=3, BL=11, BR=12   (rgb~157-160, similar)
+   *   Cây hồng (2×1): Top=4(~154px), Bot=13(~108px)  (green+brown trunk, pink canopy)
+   *
+   * SMALL OBJECTS (pink/red, ít pixel fill):
+   *   5: Nấm hồng      (rgb 172,111,130  93px)
+   *   6: Nấm/hoa hồng  (rgb 176,116,133  68px)
+   *   7: Quả nho/berry  (rgb 133,95,148   33px) — tím
+   *   8: Chùm berry     (rgb 133,95,148   66px) — tím
+   *
+   * PLANT DETAILS:
+   *   14: Bụi cây nhỏ   (rgb 128,159,132  30px) — xanh, ít px
+   *   15: Bụi cây nhỏ   (rgb 128,159,132  60px) — xanh
+   *   16: Cỏ/lá nhỏ     (rgb 126,135,128  38px)
+   *   17: Bụi/cỏ dày    (rgb 149,158,148  111px) — xanh xám, đầy
+   *
+   * FRUITS/FLOWERS:
+   *   18: Cherry nhỏ     (rgb 174,106,123  26px) — đỏ/hồng
+   *   19: Quả mọng       (rgb 151,116,123  39px)
+   *   20: Bông hoa hồng  (rgb 183,146,152  134px) — hồng nhạt, nhiều px
+   *   21: Hoa/nấm nâu    (rgb 184,142,111  49px)
+   *   22: Bí ngô         (rgb 189,148,114  70px) — cam/nâu
+   *   23: Hướng dương     (rgb 184,142,109  109px) — vàng/nâu
+   *   24: Cỏ xanh nhỏ    (rgb 152,158,93   32px)
+   *   25: Cỏ xanh TB     (rgb 160,166,97   65px)
+   *   26: Hoa vàng lớn   (rgb 181,162,96   130px) — vàng
+   *
+   * ROCKS & STONES:
+   *   27: Đá to (trái)   (rgb 142,155,132  200px) — xám/xanh, đầy
+   *   28: Đá to (phải)   (rgb 140,175,137  200px) — xám/xanh, đầy
+   *   29: Đá nhỏ đỏ      (rgb 162,94,118   14px)
+   *   30: Sỏi nhỏ        (rgb 139,111,121  24px)
+   *   31: Đá vừa xám     (rgb 178,144,152  160px) — xám nhạt, nhiều px
+   *   32: Đá xanh rêu    (rgb 120,141,138  86px)
+   *
+   * GRASS CLUSTERS:
+   *   33: Cỏ khô nhỏ     (rgb 161,145,120  32px) — nâu/vàng
+   *   34: Cỏ khô TB      (rgb 165,151,120  65px)
+   *   35: Bụi cỏ xanh    (rgb 118,148,94   88px) — xanh đậm
+   *   36: Cỏ cao xanh    (rgb 153,187,143  137px) — xanh nhạt, cao
+   *   37: Bụi rậm        (rgb 134,146,120  129px) — xanh đậm
+   *   38: Cỏ cao variant  (rgb 155,190,144  145px)
+   *   39: Lùm cỏ dày     (rgb 129,155,126  195px) — nhiều px nhất
+   *   40: Hoa/lá nhỏ     (rgb 185,142,104  27px) — nâu/cam
+   *   41: Đá/cỏ mix      (rgb 160,168,157  129px) — xám
+   *   42: Sỏi xám        (rgb 151,158,149  48px)
+   *   43: Cỏ lá xanh     (rgb 156,180,123  82px) — xanh lá
+   *   44: Cỏ lá xanh lớn (rgb 157,181,123  125px)
+   */
+  _drawDecorations() {
+    // Vùng cấm đặt decoration
+    const EXCLUSION_ZONES = [
+      { x: HOME_X - 70, y: HOME_Y - 70, w: 140, h: 140 },
+    ];
+    ALL_SPOTS.forEach(([sx, sy]) => {
+      EXCLUSION_ZONES.push({ x: sx - 28, y: sy - 28, w: 56, h: 56 });
+    });
+
+    const isExcluded = (px, py) =>
+      EXCLUSION_ZONES.some(z => px >= z.x && px <= z.x + z.w && py >= z.y && py <= z.y + z.h);
+
+    // ── Helper: đặt sprite đơn ──
+    const place = (frame, x, y, scale, depth = 1) => {
+      const obj = this.add.image(x, y, 'grass_objects', frame);
+      obj.setScale(scale).setDepth(depth);
+      return obj;
+    };
+
+    // ── Helper: rải ngẫu nhiên ──
+    const scatter = (frame, count, scaleMin, scaleMax, depth = 1, flipRandom = true) => {
+      for (let i = 0; i < count; i++) {
+        let px, py, attempts = 0;
+        do {
+          px = Phaser.Math.Between(40, WORLD_W - 40);
+          py = Phaser.Math.Between(40, WORLD_H - 40);
+          attempts++;
+        } while (isExcluded(px, py) && attempts < 40);
+        if (attempts >= 40) continue;
+        const s = Phaser.Math.FloatBetween(scaleMin, scaleMax);
+        const obj = place(frame, px, py, s, depth);
+        if (flipRandom && Math.random() > 0.5) obj.setFlipX(true);
+      }
+    };
+
+    // ── Helper: đặt cây composite 2×2 (4 frame ghép) ──
+    const placeTree = (tl, tr, bl, br, x, y, scale, depth = 3) => {
+      const half = 8 * scale; // nửa tile sau scale
+      place(tl, x - half, y - half, scale, depth);
+      place(tr, x + half, y - half, scale, depth);
+      place(bl, x - half, y + half, scale, depth);
+      place(br, x + half, y + half, scale, depth);
+    };
+
+    // ═══════════════════════════════════════════
+    //  CÂY LỚN (composite 2×2, depth cao)
+    // ═══════════════════════════════════════════
+    // Cây xanh lớn 1 — góc trên trái
+    placeTree(0, 1, 9, 10,  150, 150, 2.5, 3);
+    // Cây xanh lớn 2 — giữa map bên trái
+    placeTree(2, 3, 11, 12,  250, 420, 2.2, 3);
+    // Thêm 1 cây ở góc dưới phải
+    placeTree(0, 1, 9, 10,  950, 680, 2.0, 3);
+
+    // Cây hồng nhỏ (2 frame dọc: top=4, bot=13)
+    const placePinkTree = (x, y, scale) => {
+      place(4, x, y - 8*scale, scale, 3);
+      place(13, x, y + 8*scale, scale, 3);
+    };
+    placePinkTree(800, 320, 2.2);
+    placePinkTree(420, 680, 2.0);
+
+    // ═══════════════════════════════════════════
+    //  ĐÁ LỚN (frames 27, 28 — xám/xanh rêu, ~200px fill)
+    // ═══════════════════════════════════════════
+    scatter(27, 3, 2, 2.5, 1);
+    scatter(28, 3, 2, 2.5, 1);
+
+    // ĐÁ VỪA (frame 31 — xám nhạt, 160px fill)
+    scatter(31, 4, 1.8, 2.2, 1);
+
+    // ĐÁ XÉT RÊU (frame 32 — xanh rêu, 86px)
+    scatter(32, 3, 1.8, 2.2, 1);
+
+    // SỎI NHỎ (frame 30 — 24px, rất nhỏ)
+    scatter(30, 6, 1.5, 2, 1);
+
+    // ĐÁ/CỎ MIX (frame 41 — xám, 129px)
+    scatter(41, 3, 1.5, 2, 1);
+
+    // SỎI XÁM NHỎ (frame 42 — 48px)
+    scatter(42, 5, 1.5, 2, 1);
+
+    // ═══════════════════════════════════════════
+    //  BỤI CỎ & CỎ DẠI
+    // ═══════════════════════════════════════════
+    // Cỏ cao xanh (frames 36, 38 — xanh nhạt, 137-145px)
+    scatter(36, 6, 1.8, 2.3, 1);
+    scatter(38, 5, 1.8, 2.3, 1);
+
+    // Bụi rậm xanh đậm (frame 37 — 129px)
+    scatter(37, 5, 1.8, 2.2, 1);
+
+    // Lùm cỏ dày (frame 39 — 195px, nhiều pixel nhất)
+    scatter(39, 4, 1.8, 2.2, 1);
+
+    // Bụi cỏ xanh đậm (frame 35 — 88px)
+    scatter(35, 5, 1.8, 2.2, 1);
+
+    // Cỏ lá xanh (frames 43, 44 — 82-125px)
+    scatter(43, 5, 1.5, 2, 1);
+    scatter(44, 5, 1.5, 2, 1);
+
+    // Bụi cây nhỏ (frames 14, 15 — xanh, ít px)
+    scatter(14, 4, 1.5, 2, 1);
+    scatter(15, 4, 1.5, 2, 1);
+
+    // Cỏ/lá nhỏ (frame 16, 17)
+    scatter(17, 5, 1.5, 2, 1);
+
+    // ═══════════════════════════════════════════
+    //  HOA & NẤM & QUẢ
+    // ═══════════════════════════════════════════
+    // Nấm hồng (frame 5 — 93px)
+    scatter(5, 3, 1.5, 2, 1);
+
+    // Quả berry tím (frames 7, 8)
+    scatter(7, 3, 1.5, 2, 1);
+    scatter(8, 3, 1.5, 2, 1);
+
+    // Hướng dương (frame 23 — vàng/nâu, 109px)
+    scatter(23, 3, 1.5, 2, 1);
+
+    // Hoa vàng lớn (frame 26 — 130px)
+    scatter(26, 2, 1.5, 2, 1);
+
+    // Bí ngô (frame 22 — cam/nâu)
+    scatter(22, 2, 1.5, 2, 1);
+
+    // Cỏ xanh nhỏ (frame 24, 25)
+    scatter(24, 4, 1.5, 2, 1);
+    scatter(25, 4, 1.5, 2, 1);
+
+    // Cỏ khô (frames 33, 34 — nâu/vàng)
+    scatter(33, 3, 1.5, 2, 1);
+    scatter(34, 3, 1.5, 2, 1);
   }
 
   /** Workers: 3 Nông dân da đen */
